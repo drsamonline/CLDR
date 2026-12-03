@@ -59,7 +59,7 @@ USAGE
   cldr --version               Version info
 
 IN-WINDOW COMMANDS
-  /run /open /ls /find /web /calc /sys /help /clear — see docs/USER_GUIDE.md
+  /run /open /ls /find /grep /web /calc /sys /help /clear — see docs/USER_GUIDE.md
 ";
 
 fn main() {

@@ -92,7 +92,7 @@ desktop shortcut or global hotkey; it stays resident in the background and
 | 🧠 **Smart routing cascade** | math → unit conversion → existing path → PATH binary → web search |
 | 🧮 **Zero-dep calculator** | `+ - * / % ^ ( )` with unary minus, right-associative power, div/mod-by-zero guards |
 | 📐 **Unit conversion** | `10 km in mi`, `2 h in min`, `10 GB in MB` — ten dimensions: length, mass, time, volume, area, speed, data, pressure, energy, temperature |
-| 🗂️ **Slash commands** | `/run` `/cmd` `/open` `/ls` `/find` `/web` `/calc` `/sys` `/help` `/clear` |
+| 🗂️ **Slash commands** | `/run` `/cmd` `/open` `/ls` `/find` `/grep` `/web` `/calc` `/sys` `/help` `/clear` |
 | ⏱️ **Command history** | `↑`/`↓` (or `Ctrl+P`/`Ctrl+N`), persisted between runs |
 | 📋 **Copy without a clipboard crate** | `Ctrl+Y` copies the last result via OSC 52 — works over SSH |
 | ⚙️ **Config + aliases** | `~/.config/cldr/config.toml` — search engine, caps, and `alias.g = /web` |
@@ -156,7 +156,8 @@ No system libraries, no C toolchain beyond what Rust already needs.
 | `/run <binary>` | spawn detached via the OS shell |
 | `/open <path>` | open a file/folder in the default viewer |
 | `/ls [path]` | list a directory (row-capped) |
-| `/find <name>` | recursive search (depth-capped) |
+| `/find <name>` | recursive search by name (depth-capped) |
+| `/grep <text> [path]` | search what files *contain*, with line numbers (depth-capped) |
 | `/web <query>` | search in your default browser |
 | `/calc <expr>` | arithmetic `+ - * / % ^ ( ) unary-` |
 | `/sys` | hardware diagnostics |
