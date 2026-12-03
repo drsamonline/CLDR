@@ -4,6 +4,12 @@
 
 # CLDR — Command Line Dispatch &amp; Route
 
+<!-- visual:start -->
+<p align="center">
+  <img src="assets/readme/card.svg" alt="CLDR — A single tiny Rust binary that sits in the system tray, pops up on a keystroke and runs whatever you type — a sum, a path, an app or a search." width="100%">
+</p>
+<!-- visual:end -->
+
 **A single tiny Rust binary that sits in your tray, pops up on a keystroke, and runs whatever you type — a sum, a path, an app, a search.**
 
 [![Build & Release](https://github.com/drsamonline/CLDR/actions/workflows/build-release.yml/badge.svg)](https://github.com/drsamonline/CLDR/actions/workflows/build-release.yml)
