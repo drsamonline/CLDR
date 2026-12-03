@@ -77,7 +77,8 @@ is not a conversion, and falls through to the next step of the cascade.
 | `/cmd <prog> [args]` | `/cmd git status --short` | run it, wait, show stdout/stderr + exit code |
 | `/open <path>` | `/open C:\Temp` | native "open with default" |
 | `/ls [path]` | `/ls ~/` | directory listing (row-capped) |
-| `/find <name>` | `/find report.pdf` | recursive search (depth- and row-capped) |
+| `/find <name>` | `/find report.pdf` | search file **names**, recursively (depth- and row-capped) |
+| `/grep <text> [path]` | `/grep harbour ~/notes` | search file **contents** — `path:line: text`; binary and over-2 MB files are skipped and counted |
 | `/web <query>` | `/web cat facts` | browser search |
 | `/calc <expr>` | `/calc (1+2)*3^…` | arithmetic `+ - * / % ^ ( ) unary-` |
 | `/sys` | `/sys` | cores, RAM, hostname, user |
