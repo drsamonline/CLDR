@@ -92,7 +92,7 @@ desktop shortcut or global hotkey; it stays resident in the background and
 | 🧠 **Smart routing cascade** | math → unit conversion → existing path → PATH binary → web search |
 | 🧮 **Zero-dep calculator** | `+ - * / % ^ ( )` with unary minus, right-associative power, div/mod-by-zero guards |
 | 📐 **Unit conversion** | `10 km in mi`, `2 h in min`, `10 GB in MB` — ten dimensions: length, mass, time, volume, area, speed, data, pressure, energy, temperature |
-| 🗂️ **Slash commands** | `/run` `/cmd` `/open` `/ls` `/find` `/web` `/calc` `/sys` `/help` `/clear` |
+| 🗂️ **Slash commands** | `/run` `/cmd` `/open` `/ls` `/find` `/du` `/web` `/calc` `/sys` `/help` `/clear` |
 | ⏱️ **Command history** | `↑`/`↓` (or `Ctrl+P`/`Ctrl+N`), persisted between runs |
 | 📋 **Copy without a clipboard crate** | `Ctrl+Y` copies the last result via OSC 52 — works over SSH |
 | ⚙️ **Config + aliases** | `~/.config/cldr/config.toml` — search engine, caps, and `alias.g = /web` |
@@ -157,6 +157,7 @@ No system libraries, no C toolchain beyond what Rust already needs.
 | `/open <path>` | open a file/folder in the default viewer |
 | `/ls [path]` | list a directory (row-capped) |
 | `/find <name>` | recursive search (depth-capped) |
+| `/du [path]` | how big a folder is, with its largest files (depth-capped) |
 | `/web <query>` | search in your default browser |
 | `/calc <expr>` | arithmetic `+ - * / % ^ ( ) unary-` |
 | `/sys` | hardware diagnostics |
@@ -190,7 +191,7 @@ search_url = "https://duckduckgo.com/?q={q}"
 # search_url = "https://www.google.com/search?q={q}"
 
 max_results = 50      # /ls and /find row cap
-find_depth  = 4       # /find recursion depth
+find_depth  = 4       # /find and /du recursion depth
 
 # aliases: "name = replacement"; "name arg" appends arg
 alias.g  = /web

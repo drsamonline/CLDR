@@ -78,6 +78,7 @@ is not a conversion, and falls through to the next step of the cascade.
 | `/open <path>` | `/open C:\Temp` | native "open with default" |
 | `/ls [path]` | `/ls ~/` | directory listing (row-capped) |
 | `/find <name>` | `/find report.pdf` | recursive search (depth- and row-capped) |
+| `/du [path]` | `/du ~/Downloads` | how big a folder is, with its largest files (depth-capped) |
 | `/web <query>` | `/web cat facts` | browser search |
 | `/calc <expr>` | `/calc (1+2)*3^…` | arithmetic `+ - * / % ^ ( ) unary-` |
 | `/sys` | `/sys` | cores, RAM, hostname, user |
@@ -149,7 +150,7 @@ cldr --daemon-stop                # graceful shutdown (sentinel file)
 ```toml
 search_url = "https://duckduckgo.com/"   # change the search engine
 max_results = 50                                 # /ls and /find row cap
-find_depth  = 4                                  # /find recursion depth
+find_depth  = 4                                  # /find and /du depth
 alias.g  = /web                                  # "g rust" → "/web rust"
 alias.n  = /run nvim
 ```

@@ -592,6 +592,146 @@ pub fn cmd_find(arg: &str, cwd: &Path, entries: &Rc<RefCell<Vec<Entry>>>) -> Str
     format!("find '{arg}': {matches} matches")
 }
 
+/// How many of the biggest files `/du` names. The total is the answer; the list is
+/// what makes a total actionable.
+const DU_TOP: usize = 5;
+
+/// A byte count a person can read. Binary units, because the number being reported
+/// is a disk's, and one decimal is enough to tell 1.5 MiB from 1.6 MiB.
+fn human_bytes(n: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
+    let mut v = n as f64;
+    let mut i = 0usize;
+    while v >= 1024.0 && i < UNITS.len() - 1 {
+        v /= 1024.0;
+        i += 1;
+    }
+    // 1_048_575 bytes is 1024.0 KiB at one decimal, which reads as a unit that does
+    // not exist yet. Round first, then let the rounding promote the unit.
+    if i > 0 && i < UNITS.len() - 1 && (v * 10.0).round() / 10.0 >= 1024.0 {
+        v /= 1024.0;
+        i += 1;
+    }
+    if i == 0 {
+        format!("{n} B")
+    } else {
+        format!("{v:.1} {}", UNITS[i])
+    }
+}
+
+/// The `s` a count needs, so a one-item folder does not read as "1 folders".
+fn plural(n: usize) -> &'static str {
+    if n == 1 {
+        ""
+    } else {
+        "s"
+    }
+}
+
+/// `/du [path]` — how much a folder weighs.
+///
+/// `/ls` says what is in a folder and `/find` says where a name is; neither said how
+/// big anything is, which is the question a launcher gets when a disk fills up. The
+/// walk is bounded the same way `/find` is (`find_depth`) and it **says** when that
+/// bound left something out, because a total that silently skipped half a tree is
+/// worse than no total. Links are not followed (a link loop would otherwise be
+/// unbounded), and an entry whose metadata cannot be read is counted rather than
+/// fatal — the answer is then honest about being incomplete.
+pub fn cmd_du(arg: &str, entries: &Rc<RefCell<Vec<Entry>>>) -> String {
+    let depth = extras::config().find_depth;
+    let root = if arg.is_empty() {
+        env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+    } else {
+        expand_tilde(arg)
+    };
+    if !root.is_dir() {
+        push(
+            entries,
+            Entry::new("ERR", format!("/du <path> — not a directory: {}", root.display())),
+        );
+        return "not a directory".into();
+    }
+    push(
+        entries,
+        Entry::new(
+            "INFO",
+            format!("{} — sizes below (max depth {depth}, links not followed)", root.display()),
+        ),
+    );
+    let mut bytes = 0u64;
+    let mut files = 0usize;
+    let mut dirs = 0usize;
+    let mut links = 0usize;
+    let mut unreadable = 0usize;
+    let mut at_cap = 0usize;
+    let mut biggest: Vec<(u64, PathBuf)> = Vec::new();
+    for entry in WalkDir::new(&root).max_depth(depth).follow_links(false).into_iter() {
+        let entry = match entry {
+            Ok(e) => e,
+            Err(_) => {
+                unreadable += 1;
+                continue;
+            }
+        };
+        let ft = entry.file_type();
+        if ft.is_symlink() {
+            links += 1;
+            continue;
+        }
+        if ft.is_dir() {
+            // The root is the folder being measured, not one of the folders in it.
+            if entry.depth() == 0 {
+                continue;
+            }
+            dirs += 1;
+            // A directory sitting at the depth cap was never entered, so whatever is
+            // inside it is missing from the total — and the summary has to say so.
+            if entry.depth() >= depth {
+                at_cap += 1;
+            }
+            continue;
+        }
+        let len = match entry.metadata() {
+            Ok(m) => m.len(),
+            Err(_) => {
+                unreadable += 1;
+                0
+            }
+        };
+        bytes += len;
+        files += 1;
+        biggest.push((len, entry.path().to_path_buf()));
+    }
+    biggest.sort_by(|a, b| b.0.cmp(&a.0));
+    for (len, path) in biggest.iter().take(DU_TOP) {
+        let rel = path.strip_prefix(&root).unwrap_or(path).display().to_string();
+        push(entries, Entry::new("FILE", format!("{:>9}  {rel}", human_bytes(*len))));
+    }
+    let mut summary = format!(
+        "{} — {files} file{}, {dirs} folder{}",
+        human_bytes(bytes),
+        plural(files),
+        plural(dirs)
+    );
+    if links > 0 {
+        summary += &format!(", {links} links not followed");
+    }
+    if unreadable > 0 {
+        summary += &format!(", {unreadable} unreadable");
+    }
+    push(entries, Entry::new("OK", summary.clone()));
+    if at_cap > 0 {
+        push(
+            entries,
+            Entry::new(
+                "INFO",
+                format!("… {at_cap} folders at depth {depth} were not entered — the total excludes them"),
+            ),
+        );
+    }
+    format!("du {}: {summary}", root.display())
+}
+
 pub fn cmd_web(arg: &str, entries: &Rc<RefCell<Vec<Entry>>>) -> String {
     if arg.is_empty() {
         push(entries, Entry::new("ERR", "/web <query> — search in your default browser"));
@@ -823,6 +963,7 @@ fn dispatch(raw: &str, cwd: &Path, entries: &Rc<RefCell<Vec<Entry>>>, depth: u8)
         "open" => cmd_open(arg, entries),
         "ls" => cmd_ls(arg, entries),
         "find" => cmd_find(arg, cwd, entries),
+        "du" => cmd_du(arg, entries),
         "web" => cmd_web(arg, entries),
         "calc" => cmd_calc(arg, entries),
         "sys" => cmd_sys(entries),
@@ -845,6 +986,7 @@ pub fn show_help(entries: &Rc<RefCell<Vec<Entry>>>) -> String {
         ("/open <path>", "open file/folder in default viewer"),
         ("/ls [path]", "list directory (row-capped)"),
         ("/find <name>", "recursive search, depth-capped"),
+        ("/du [path]", "how big a folder is, depth-capped"),
         ("/web <query>", "search in your default browser"),
         ("/calc <expr>", "arithmetic: + - * / % ^ ( ) unary-"),
         ("/sys", "hardware diagnostics"),
@@ -924,6 +1066,121 @@ mod tests {
         assert_eq!(calc("-7 % 3").unwrap(), -1.0);
         assert!(calc("5 % 0").is_err());
         assert!(looks_like_math("17 % 5"));
+    }
+
+    // -- /du -------------------------------------------------------------
+
+    fn scratch_tree(tag: &str) -> PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let n = N.fetch_add(1, Ordering::SeqCst);
+        let p = env::temp_dir().join(format!("cldr-du-{}-{tag}-{n}", std::process::id()));
+        let _ = fs::remove_dir_all(&p);
+        fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    fn written(path: &Path, bytes: usize) {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        fs::write(path, vec![b'x'; bytes]).unwrap();
+    }
+
+    fn du_text(dir: &Path) -> (String, Vec<String>) {
+        let entries = Rc::new(RefCell::new(Vec::new()));
+        let out = cmd_du(&dir.display().to_string(), &entries);
+        let rows = entries.borrow().iter().map(|e| format!("{} {}", e.kind, e.text)).collect();
+        (out, rows)
+    }
+
+    #[test]
+    fn human_bytes_steps_and_promotes() {
+        assert_eq!(human_bytes(0), "0 B");
+        assert_eq!(human_bytes(1023), "1023 B");
+        assert_eq!(human_bytes(1024), "1.0 KiB");
+        assert_eq!(human_bytes(1536), "1.5 KiB");
+        assert_eq!(human_bytes(1024 * 1024), "1.0 MiB");
+        // Rounds to 1024.0 KiB, which must be said as 1.0 MiB and not as a unit that
+        // does not exist.
+        assert_eq!(human_bytes(1_048_575), "1.0 MiB");
+        assert_eq!(human_bytes(1024 * 1024 * 1024), "1.0 GiB");
+    }
+
+    #[test]
+    fn du_totals_a_nested_tree() {
+        let root = scratch_tree("nested");
+        written(&root.join("a.txt"), 10);
+        written(&root.join("b.txt"), 20);
+        written(&root.join("sub/deeper/c.txt"), 30);
+        let (out, rows) = du_text(&root);
+        assert!(out.contains("60 B"), "total missing from {out}");
+        assert!(out.contains("3 files"), "file count missing from {out}");
+        assert!(out.contains("2 folders"), "folder count missing from {out}");
+        // The biggest file is named, and it is the 30-byte one.
+        assert!(rows.iter().any(|r| r.contains("30 B") && r.contains("c.txt")), "{rows:?}");
+        // Nothing was left out, so nothing claims to have been.
+        assert!(!rows.iter().any(|r| r.contains("not entered")), "{rows:?}");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn du_says_what_the_depth_cap_hides() {
+        let root = scratch_tree("cap");
+        let depth = extras::config().find_depth;
+        // One file inside the cap, one below it.
+        written(&root.join("seen.txt"), 7);
+        let mut deep = root.clone();
+        for i in 0..depth {
+            deep = deep.join(format!("d{i}"));
+        }
+        written(&deep.join("unseen.txt"), 5_000);
+        let (out, rows) = du_text(&root);
+        assert!(out.contains("7 B"), "the file inside the cap must be counted: {out}");
+        assert!(!out.contains("5.0 KiB"), "a file past the cap must not be counted: {out}");
+        assert!(
+            rows.iter().any(|r| r.contains("were not entered")),
+            "the cap must be reported, not silent: {rows:?}"
+        );
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn du_pluralises_a_single_file() {
+        let root = scratch_tree("one");
+        written(&root.join("only.txt"), 3);
+        let (out, _rows) = du_text(&root);
+        assert!(out.contains("1 file,"), "{out}");
+        assert!(out.contains("0 folders"), "{out}");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn du_refuses_something_that_is_not_a_directory() {
+        let root = scratch_tree("notadir");
+        let file = root.join("plain.txt");
+        written(&file, 1);
+        let entries = Rc::new(RefCell::new(Vec::new()));
+        let out = cmd_du(&file.display().to_string(), &entries);
+        assert_eq!(out, "not a directory");
+        assert!(entries.borrow()[0].text.contains("not a directory"));
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn du_does_not_follow_a_link() {
+        let root = scratch_tree("link");
+        written(&root.join("real.txt"), 12);
+        let outside = scratch_tree("outside");
+        written(&outside.join("heavy.txt"), 4_096);
+        std::os::unix::fs::symlink(&outside, root.join("linked")).unwrap();
+        let (out, _rows) = du_text(&root);
+        assert!(out.contains("12 B"), "{out}");
+        assert!(!out.contains("4.0 KiB"), "the link's target must not be walked: {out}");
+        assert!(out.contains("1 links not followed"), "{out}");
+        fs::remove_dir_all(&root).unwrap();
+        fs::remove_dir_all(&outside).unwrap();
     }
 
     #[test]
