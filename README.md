@@ -6,7 +6,7 @@
 
 <!-- visual:start -->
 <p align="center">
-  <img src="assets/readme/card.svg" alt="CLDR — A single tiny Rust binary that sits in the system tray, pops up on a keystroke and runs whatever you type — a sum, a path, an app or a search." width="100%">
+  <img src="assets/readme/card.svg" alt="CLDR: A single tiny Rust binary that sits in the system tray, pops up on a keystroke and runs whatever you type - a sum, a path, an app or a search." width="100%">
 </p>
 <!-- visual:end -->
 
