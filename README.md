@@ -163,6 +163,28 @@ No system libraries, no C toolchain beyond what Rust already needs.
 | `/help` · `/clear` | cheat sheet · clear pane |
 | *(no prefix)* | auto: math → units → path → PATH app → web |
 
+### What the fleet's plan asked for, and what is here (2026-12-16)
+
+P1-28 asked for seven things: frecency, an ignore-aware `/find`, `/grep`, `/ls` rendering,
+calculator functions, a measured summon→paint budget, `/web` capture and `/ps`. Read against
+`src/`, three exist and four do not:
+
+| Asked for | State |
+|---|---|
+| `/ls` rendering, `/find`, `/web`, calculator | **exists** — `src/extras.rs`, `src/engine.rs`; the commands are in the table above |
+| calculator **functions** | **missing** — the parser does `+ - * / % ^ ( )` and `powf`; there is no `sqrt`, `sin`, `log` |
+| **frecency** | **missing** — no occurrence in `src/`. History is chronological |
+| **`/grep`** (content search, not name search) | **missing** — `/find` matches names; nothing reads file contents |
+| **ignore-aware** `/find` | **missing** — depth-capped, but `.git`, `node_modules` and `.gitignore` are not consulted |
+| **`/ps`** | **missing** — `/sys` reports cores, OS and hostname; nothing lists processes |
+| **a measured summon→paint budget** | **missing** — `docs/SHORTCUTS.md` documents the mechanism, no number |
+
+**Why they are not done here:** every one is Rust in `src/`, and the machine that recorded this
+finding has no Rust toolchain — so the change could be written and never compiled or measured, and
+"a measured summon→paint budget" that is not measured is a sentence, not a budget. **Done when:**
+the five exist, and `docs/SHORTCUTS.md` carries a number for summon→paint taken on a cold and a
+warm window.
+
 ### Keyboard
 
 | Key | Action |
