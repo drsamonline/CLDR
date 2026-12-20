@@ -1,0 +1,68 @@
+{
+  "$comment": "Every binary asset needs an entry. See drsamonline/gate-kit's assets gate.",
+  "assets": [
+    {
+      "path": "assets/cldr-icon.svg",
+      "source": "own",
+      "licence": "own",
+      "author": "Dr Sohil Momin",
+      "note": "an icon or image this project ships"
+    },
+    {
+      "path": "assets/readme/card.svg",
+      "source": "own",
+      "licence": "own",
+      "author": "Dr Sohil Momin",
+      "note": "an icon or image this project ships"
+    },
+    {
+      "path": "docs/assets/badge-built.svg",
+      "source": "own",
+      "licence": "own",
+      "author": "Dr Sohil Momin",
+      "note": "drawn by drsamonline/badge-kit"
+    },
+    {
+      "path": "docs/assets/badge-licence.svg",
+      "source": "own",
+      "licence": "own",
+      "author": "Dr Sohil Momin",
+      "note": "drawn by drsamonline/badge-kit"
+    },
+    {
+      "path": "docs/assets/badge-platform.svg",
+      "source": "own",
+      "licence": "own",
+      "author": "Dr Sohil Momin",
+      "note": "drawn by drsamonline/badge-kit"
+    },
+    {
+      "path": "docs/assets/favicon.svg",
+      "source": "own",
+      "licence": "own",
+      "author": "Dr Sohil Momin",
+      "note": "an icon or image this project ships"
+    },
+    {
+      "path": "docs/screenshots/01-main.png",
+      "source": "own",
+      "licence": "own",
+      "author": "Dr Sohil Momin",
+      "note": "an icon or image this project ships"
+    },
+    {
+      "path": "docs/screenshots/02-routing.png",
+      "source": "own",
+      "licence": "own",
+      "author": "Dr Sohil Momin",
+      "note": "an icon or image this project ships"
+    },
+    {
+      "path": "docs/screenshots/03-help.png",
+      "source": "own",
+      "licence": "own",
+      "author": "Dr Sohil Momin",
+      "note": "an icon or image this project ships"
+    }
+  ]
+}
