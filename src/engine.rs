@@ -592,6 +592,175 @@ pub fn cmd_find(arg: &str, cwd: &Path, entries: &Rc<RefCell<Vec<Entry>>>) -> Str
     format!("find '{arg}': {matches} matches")
 }
 
+// ---------------------------------------------------------------------------
+// /grep — search what the files SAY, not what they are called
+// ---------------------------------------------------------------------------
+
+/// A single content hit: which file, which line, and what that line says.
+pub struct GrepHit {
+    pub path: String,
+    pub line: usize,
+    pub text: String,
+}
+
+/// What a content search found — and, just as important, what it could not
+/// read. A search that silently drops the files it failed on reads as "no
+/// matches" when the truth is "I did not look".
+pub struct GrepReport {
+    pub hits: Vec<GrepHit>,
+    pub files: usize,
+    pub skipped: usize,
+    pub truncated: bool,
+}
+
+/// A file larger than this is not something anyone reads from a launcher pane:
+/// it is a database, a disk image, or a log nobody will scroll. Reading it
+/// stalls the window for matches the pane cannot show.
+const GREP_FILE_CAP: u64 = 2 * 1024 * 1024;
+
+/// One matched line longer than this is cut, with the dropped count appended.
+const GREP_LINE_CAP: usize = 200;
+
+/// Is this file binary? A NUL byte in the first 8 KiB is the test `grep` itself
+/// uses, and it is the one that matters here: printing a binary file's "lines"
+/// fills the pane with replacement characters and pushes the real matches out.
+fn looks_binary(bytes: &[u8]) -> bool {
+    bytes.iter().take(8 * 1024).any(|b| *b == 0)
+}
+
+/// `/grep`'s engine, without the pane: walk `root` to `depth`, read every text
+/// file, and collect the lines containing `needle` (case-insensitive, the same
+/// rule `/find` uses, so the two searches do not disagree about case).
+///
+/// A file that cannot be read is counted in `skipped`, never fatal — one
+/// permission error in a tree must not turn a search into an error message.
+/// `max_hits` bounds the walk as well as the output: scanning past a full pane
+/// is wasted work on every keystroke.
+pub fn grep_tree(root: &Path, needle: &str, depth: usize, max_hits: usize) -> GrepReport {
+    let mut report = GrepReport { hits: Vec::new(), files: 0, skipped: 0, truncated: false };
+    let needle_lower = needle.to_lowercase();
+    if needle_lower.is_empty() || max_hits == 0 {
+        return report;
+    }
+    for entry in WalkDir::new(root)
+        .max_depth(depth)
+        .follow_links(false)
+        .into_iter()
+        .filter_map(|e| e.ok())
+    {
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let too_big = entry.metadata().map(|m| m.len() > GREP_FILE_CAP).unwrap_or(true);
+        if too_big {
+            report.skipped += 1;
+            continue;
+        }
+        let bytes = match fs::read(entry.path()) {
+            Ok(b) => b,
+            Err(_) => {
+                report.skipped += 1;
+                continue;
+            }
+        };
+        if looks_binary(&bytes) {
+            report.skipped += 1;
+            continue;
+        }
+        report.files += 1;
+        let text = String::from_utf8_lossy(&bytes);
+        let rel = entry
+            .path()
+            .strip_prefix(root)
+            .unwrap_or(entry.path())
+            .display()
+            .to_string();
+        for (i, line) in text.lines().enumerate() {
+            if line.to_lowercase().contains(&needle_lower) {
+                report.hits.push(GrepHit {
+                    path: rel.clone(),
+                    line: i + 1,
+                    text: truncate_line(line.trim_end(), GREP_LINE_CAP),
+                });
+                if report.hits.len() >= max_hits {
+                    report.truncated = true;
+                    return report;
+                }
+            }
+        }
+    }
+    report
+}
+
+/// `/grep <text> [path]` — find the files whose *contents* contain the text.
+///
+/// `/find` answers "where is the file called X". This answers "where is X
+/// written", which is the question a launcher gets next and could not answer at
+/// all. Both share the same bounds — `find_depth` and `max_results` from the
+/// config — so a search cannot walk a whole disk or flood the pane.
+pub fn cmd_grep(arg: &str, cwd: &Path, entries: &Rc<RefCell<Vec<Entry>>>) -> String {
+    let argv = match split_args(arg) {
+        Ok(v) => v,
+        Err(_) => {
+            push(
+                entries,
+                Entry::new("ERR", "/grep <text> [path] — search the contents of files"),
+            );
+            return "usage: /grep".into();
+        }
+    };
+    let needle = argv[0].clone();
+    let depth = extras::config().find_depth;
+    let max_hits = extras::config().max_results;
+    let root = match argv.get(1) {
+        Some(p) => {
+            let path = expand_tilde(p);
+            if !path.exists() {
+                push(entries, Entry::new("ERR", format!("/grep: no such path {p}")));
+                return format!("grep: no such path {p}");
+            }
+            path
+        }
+        None => {
+            if cwd.exists() {
+                cwd.to_path_buf()
+            } else {
+                PathBuf::from(".")
+            }
+        }
+    };
+    push(
+        entries,
+        Entry::new(
+            "INFO",
+            format!("searching contents for '{needle}' under {} (max depth {depth})", root.display()),
+        ),
+    );
+    let report = grep_tree(&root, &needle, depth, max_hits);
+    for hit in &report.hits {
+        push(entries, Entry::new("MATCH", format!("{}:{}: {}", hit.path, hit.line, hit.text)));
+    }
+    if report.hits.is_empty() {
+        push(entries, Entry::new("INFO", "no matches"));
+    }
+    if report.truncated {
+        push(entries, Entry::new("INFO", format!("… capped at {max_hits} matches")));
+    }
+    if report.skipped > 0 {
+        push(
+            entries,
+            Entry::new(
+                "INFO",
+                format!(
+                    "… {} file(s) not searched: binary, over 2 MB or unreadable",
+                    report.skipped
+                ),
+            ),
+        );
+    }
+    format!("grep '{needle}': {} matches in {} files", report.hits.len(), report.files)
+}
+
 pub fn cmd_web(arg: &str, entries: &Rc<RefCell<Vec<Entry>>>) -> String {
     if arg.is_empty() {
         push(entries, Entry::new("ERR", "/web <query> — search in your default browser"));
@@ -823,6 +992,7 @@ fn dispatch(raw: &str, cwd: &Path, entries: &Rc<RefCell<Vec<Entry>>>, depth: u8)
         "open" => cmd_open(arg, entries),
         "ls" => cmd_ls(arg, entries),
         "find" => cmd_find(arg, cwd, entries),
+        "grep" => cmd_grep(arg, cwd, entries),
         "web" => cmd_web(arg, entries),
         "calc" => cmd_calc(arg, entries),
         "sys" => cmd_sys(entries),
@@ -845,6 +1015,7 @@ pub fn show_help(entries: &Rc<RefCell<Vec<Entry>>>) -> String {
         ("/open <path>", "open file/folder in default viewer"),
         ("/ls [path]", "list directory (row-capped)"),
         ("/find <name>", "recursive search, depth-capped"),
+        ("/grep <text> [path]", "search file contents, depth-capped"),
         ("/web <query>", "search in your default browser"),
         ("/calc <expr>", "arithmetic: + - * / % ^ ( ) unary-"),
         ("/sys", "hardware diagnostics"),
@@ -939,5 +1110,150 @@ mod tests {
         assert_eq!(out.chars().count(), 500 + "… (+100 chars)".chars().count());
         // A line at or under the cap is untouched.
         assert_eq!(truncate_line("short", 500), "short");
+    }
+
+    // -----------------------------------------------------------------------
+    // /grep — content search
+    // -----------------------------------------------------------------------
+
+    /// A fresh, empty directory under the system temp dir, unique per test.
+    fn scratch_dir(tag: &str) -> PathBuf {
+        let mut p = env::temp_dir();
+        p.push(format!("cldr-grep-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&p);
+        fs::create_dir_all(&p).expect("scratch dir");
+        p
+    }
+
+    fn rel(p: &str) -> String {
+        p.replace('\\', "/")
+    }
+
+    #[test]
+    fn grep_finds_a_line_and_names_it() {
+        let dir = scratch_dir("hit");
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        fs::write(dir.join("sub").join("notes.txt"), "first\nthe harbour at dawn\nlast\n").unwrap();
+        let r = grep_tree(&dir, "harbour", 4, 50);
+        assert_eq!(r.hits.len(), 1, "one line matches");
+        assert_eq!(rel(&r.hits[0].path), "sub/notes.txt");
+        assert_eq!(r.hits[0].line, 2, "line numbers are 1-based");
+        assert!(r.hits[0].text.contains("harbour at dawn"));
+        assert_eq!(r.files, 1, "one text file was read");
+        assert_eq!(r.skipped, 0);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn grep_ignores_case_like_find_does() {
+        let dir = scratch_dir("case");
+        fs::write(dir.join("a.md"), "The Harbour At Dawn\n").unwrap();
+        let r = grep_tree(&dir, "HARBOUR", 4, 50);
+        assert_eq!(r.hits.len(), 1, "/find ignores case, so /grep must too");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn grep_skips_binary_and_counts_it() {
+        let dir = scratch_dir("binary");
+        // A NUL in the first 8 KiB is what makes a file binary to `grep`.
+        fs::write(dir.join("blob.bin"), b"needle\0\x01\x02needle\0").unwrap();
+        fs::write(dir.join("real.txt"), "a needle here\n").unwrap();
+        let r = grep_tree(&dir, "needle", 4, 50);
+        assert_eq!(r.hits.len(), 1, "only the text file's line is shown");
+        assert_eq!(rel(&r.hits[0].path), "real.txt");
+        assert_eq!(r.skipped, 1, "the binary file is reported, not silently dropped");
+        assert_eq!(r.files, 1);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn grep_stops_at_the_cap_and_says_so() {
+        let dir = scratch_dir("cap");
+        let mut body = String::new();
+        for i in 1..=20 {
+            body.push_str(&format!("needle {i}\n"));
+        }
+        fs::write(dir.join("many.txt"), body).unwrap();
+        let r = grep_tree(&dir, "needle", 4, 5);
+        assert_eq!(r.hits.len(), 5, "the pane is capped at max_hits");
+        assert!(r.truncated, "a capped search must say it was capped");
+        assert_eq!(r.hits[4].line, 5);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn grep_with_no_matches_reads_as_no_matches() {
+        let dir = scratch_dir("none");
+        fs::write(dir.join("quiet.txt"), "nothing to see\n").unwrap();
+        let r = grep_tree(&dir, "needle", 4, 50);
+        assert!(r.hits.is_empty());
+        assert!(!r.truncated);
+        assert_eq!(r.files, 1, "the file WAS searched — that is not the same as a skip");
+        assert_eq!(r.skipped, 0);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn grep_cuts_a_long_matched_line_and_counts_what_it_dropped() {
+        let dir = scratch_dir("long");
+        let line = format!("needle{}", "x".repeat(600));
+        fs::write(dir.join("long.txt"), format!("{line}\n")).unwrap();
+        let r = grep_tree(&dir, "needle", 4, 50);
+        assert_eq!(r.hits.len(), 1);
+        assert!(r.hits[0].text.contains("… (+"), "a cut line says how much was cut");
+        assert!(r.hits[0].text.chars().count() < line.chars().count());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn grep_refuses_an_empty_pattern_without_walking() {
+        let dir = scratch_dir("empty");
+        fs::write(dir.join("a.txt"), "anything\n").unwrap();
+        let r = grep_tree(&dir, "", 4, 50);
+        assert!(r.hits.is_empty());
+        assert_eq!(r.files, 0, "an empty pattern must not read the tree");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn grep_does_not_descend_past_the_depth_cap() {
+        let dir = scratch_dir("depth");
+        let deep = dir.join("a").join("b").join("c");
+        fs::create_dir_all(&deep).unwrap();
+        fs::write(deep.join("f.txt"), "needle\n").unwrap();
+        // WalkDir counts the root as depth 0, so `a/b/c/f.txt` is depth 4.
+        assert!(grep_tree(&dir, "needle", 3, 50).hits.is_empty(), "depth 3 cannot reach a/b/c");
+        assert_eq!(grep_tree(&dir, "needle", 4, 50).hits.len(), 1, "depth 4 reaches it");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn grep_command_prints_path_line_and_text() {
+        let dir = scratch_dir("cmd");
+        fs::write(dir.join("a.txt"), "alpha\nneedle here\n").unwrap();
+        let entries: Rc<RefCell<Vec<Entry>>> = Rc::new(RefCell::new(Vec::new()));
+        cmd_grep("needle", &dir, &entries);
+        let v = entries.borrow();
+        assert!(
+            v.iter().any(|e| e.kind == "MATCH" && e.text.starts_with("a.txt:2:")),
+            "a hit reads as path:line: text"
+        );
+        drop(v);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn grep_command_refuses_a_path_that_is_not_there() {
+        let dir = scratch_dir("nopath");
+        let entries: Rc<RefCell<Vec<Entry>>> = Rc::new(RefCell::new(Vec::new()));
+        cmd_grep("needle /nope/definitely-not-here", &dir, &entries);
+        let v = entries.borrow();
+        assert!(
+            v.iter().any(|e| e.kind == "ERR" && e.text.contains("no such path")),
+            "a wrong path is an error, not an empty result"
+        );
+        drop(v);
+        fs::remove_dir_all(&dir).ok();
     }
 }

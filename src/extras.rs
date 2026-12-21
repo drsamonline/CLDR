@@ -23,7 +23,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use crate::engine::{calc, fmt_num, urlencode};
+use crate::engine::{calc, fmt_num, grep_tree, urlencode};
 
 // ---------------------------------------------------------------------------
 // Config
@@ -675,8 +675,23 @@ pub fn self_test() -> i32 {
     );
     check!("convert non-conversion is None", convert_units("hello world").is_none());
 
+    // /grep's own gate: a hit is named by file and line, and a binary file is
+    // counted as skipped rather than dumped into the pane.
+    {
+        let mut dir = std::env::temp_dir();
+        dir.push(format!("cldr-selftest-grep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(dir.join("a.txt"), "alpha\nthe harbour\n");
+        let _ = std::fs::write(dir.join("b.bin"), b"harbour\0harbour");
+        let rep = grep_tree(&dir, "harbour", 2, 50);
+        check!("grep names the file and line", rep.hits.len() == 1 && rep.hits[0].line == 2);
+        check!("grep skips a binary file", rep.files == 1 && rep.skipped == 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     if fails == 0 {
-        println!("self-test: OK (18/18)");
+        println!("self-test: OK (20/20)");
         0
     } else {
         println!("self-test: {fails} FAILED");
