@@ -78,6 +78,7 @@ is not a conversion, and falls through to the next step of the cascade.
 | `/open <path>` | `/open C:\Temp` | native "open with default" |
 | `/ls [path]` | `/ls ~/` | directory listing (row-capped) |
 | `/find <name>` | `/find report.pdf` | recursive search (depth- and row-capped) |
+| `/hash <file>` | `/hash ~/Downloads/setup.exe` | SHA-256 of one file, read in 64 KiB chunks (512 MiB bound) |
 | `/web <query>` | `/web cat facts` | browser search |
 | `/calc <expr>` | `/calc (1+2)*3^…` | arithmetic `+ - * / % ^ ( ) unary-` |
 | `/sys` | `/sys` | cores, RAM, hostname, user |
@@ -87,6 +88,24 @@ is not a conversion, and falls through to the next step of the cascade.
 Paths accept `~`, `~/sub`, absolute and relative forms on both platforms.
 Row and depth caps default to 50 and 4 and can be changed in the config file
 (see [§6a](#6a-configuration--aliases)).
+
+### `/hash` — one file, and what it will not do
+
+`/hash <file>` prints the file's SHA-256: the first 12 characters on one line
+(that is the part a human compares by eye) and the full 64 under it.
+
+Two refusals are deliberate, and each says which it is:
+
+- **A folder is refused.** A digest over a folder would need an order and a
+  concatenation rule; inventing one would produce a number that looks
+  comparable to a real one. `/du` answers the folder question instead.
+- **A file over 512 MiB is refused, and nothing is hashed.** A digest over the
+  first N bytes of a file is not that file's digest, so the bound refuses rather
+  than truncates. The message gives the size it saw.
+
+The file is read in 64 KiB chunks, so a large-but-allowed file costs one buffer
+of memory, not the file's size. If a read fails part way, no digest is printed —
+only how far the read got.
 
 ### `/run` vs `/cmd`
 
